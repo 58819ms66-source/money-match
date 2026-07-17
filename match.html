@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>입금 대조</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+      margin: 0;
+      padding: 24px;
+      background: #f4f5f7;
+      color: #1a1a1a;
+      line-height: 1.5;
+    }
+    h1 {
+      margin: 0 0 20px;
+      font-size: 1.35rem;
+      font-weight: 700;
+    }
+    .inputs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 640px) {
+      .inputs { grid-template-columns: 1fr; }
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+      font-size: 0.95rem;
+    }
+    textarea {
+      width: 100%;
+      min-height: 220px;
+      padding: 12px;
+      border: 1px solid #c8cdd4;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 0.9rem;
+      resize: vertical;
+      background: #fff;
+    }
+    textarea:focus {
+      outline: 2px solid #3b6cf4;
+      border-color: #3b6cf4;
+    }
+    .privacy {
+      margin: 10px 0 16px;
+      font-size: 0.78rem;
+      color: #6b7280;
+    }
+    .actions {
+      margin-bottom: 28px;
+    }
+    button {
+      padding: 10px 28px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      background: #3b6cf4;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover { background: #2f57c9; }
+    button:active { background: #2548a8; }
+
+    #results { display: none; }
+    #results.visible { display: block; }
+
+    .summary {
+      background: #fff;
+      border: 2px solid #e5484d;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 24px;
+      text-align: center;
+    }
+    .summary-label {
+      font-size: 0.95rem;
+      color: #6b7280;
+      margin-bottom: 4px;
+    }
+    .summary-amount {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #e5484d;
+    }
+
+    .section {
+      background: #fff;
+      border-radius: 10px;
+      padding: 16px 18px;
+      margin-bottom: 14px;
+      border: 1px solid #e2e5ea;
+    }
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .section h2 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .btn-small {
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      flex-shrink: 0;
+    }
+    .section.matched h2 { color: #1a7f4b; }
+    .section.mismatch h2 { color: #b45309; }
+    .section.unpaid h2 { color: #e5484d; }
+    .section.unknown h2 { color: #6b4fa0; }
+    .section.parse-fail h2 { color: #6b7280; }
+
+    .empty {
+      color: #9ca3af;
+      font-size: 0.9rem;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid #eef0f3;
+    }
+    th {
+      font-weight: 600;
+      color: #4b5563;
+      background: #f9fafb;
+    }
+    tr:last-child td { border-bottom: none; }
+    .amount { text-align: right; font-variant-numeric: tabular-nums; }
+    .diff-negative { color: #1a7f4b; }
+    .diff-positive { color: #e5484d; }
+  </style>
+</head>
+<body>
+  <h1>입금 대조</h1>
+
+  <div class="inputs">
+    <div>
+      <label for="left">받을 돈(청구·장부)</label>
+      <textarea id="left" placeholder="예) 07-05 김철수 250000&#10;이영희 250,000원"></textarea>
+    </div>
+    <div>
+      <label for="right">들어온 돈(입금 내역)</label>
+      <textarea id="right" placeholder="예) 김철수 250000&#10;07-06 이영희 200000"></textarea>
+    </div>
+  </div>
+
+  <p class="privacy">데이터는 브라우저 밖으로 나가지 않습니다</p>
+
+  <div class="actions">
+    <button type="button" id="compare">대조</button>
+  </div>
+
+  <div id="results">
+    <div class="summary">
+      <div class="summary-label">못 받은 돈</div>
+      <div class="summary-amount" id="total-unpaid">0원</div>
+    </div>
+
+    <div class="section matched">
+      <h2>짝 맞음</h2>
+      <div id="matched-content"></div>
+    </div>
+
+    <div class="section mismatch">
+      <h2>금액 불일치</h2>
+      <div id="mismatch-content"></div>
+    </div>
+
+    <div class="section unpaid">
+      <div class="section-header">
+        <h2>못 받은 돈</h2>
+        <button type="button" id="copy-unpaid" class="btn-small">명단 복사</button>
+      </div>
+      <div id="unpaid-content"></div>
+    </div>
+
+    <div class="section unknown">
+      <h2>정체불명 입금</h2>
+      <div id="unknown-content"></div>
+    </div>
+
+    <div class="section parse-fail">
+      <h2>문 앞</h2>
+      <div id="parse-fail-content"></div>
+    </div>
+  </div>
+
+  <script>
+    let lastUnpaidList = [];
+
+    function formatAmount(n) {
+      return Number(n).toLocaleString("ko-KR") + "원";
+    }
+
+    function parseLine(line) {
+      const trimmed = line.trim();
+      if (!trimmed) return null;
+
+      const amountMatch = trimmed.match(/([\d,]+)\s*원?\s*$/);
+      if (!amountMatch) return { error: true, raw: trimmed };
+
+      const amountStr = amountMatch[1].replace(/,/g, "");
+      const amount = parseInt(amountStr, 10);
+      if (isNaN(amount)) return { error: true, raw: trimmed };
+
+      const beforeAmount = trimmed.slice(0, amountMatch.index).trim();
+      if (!beforeAmount) return { error: true, raw: trimmed };
+
+      const tokens = beforeAmount.split(/\s+/);
+      const datePattern = /^\d{1,2}[-/.]\d{1,2}$|^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$|^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/;
+
+      let nameTokens = tokens;
+      if (tokens.length > 1 && datePattern.test(tokens[0])) {
+        nameTokens = tokens.slice(1);
+      }
+
+      const name = nameTokens.join(" ").trim();
+      if (!name) return { error: true, raw: trimmed };
+
+      return { name, amount, raw: trimmed };
+    }
+
+    function parseTextarea(text, side) {
+      const lines = text.split("\n");
+      const parsed = [];
+      const failed = [];
+
+      lines.forEach((line, index) => {
+        if (!line.trim()) return;
+        const result = parseLine(line);
+        if (!result || result.error) {
+          failed.push({ lineNum: index + 1, raw: line.trim(), side });
+        } else {
+          parsed.push({
+            name: result.name,
+            amount: result.amount,
+            raw: result.raw,
+            lineNum: index + 1,
+            side,
+            used: false,
+          });
+        }
+      });
+
+      return { parsed, failed };
+    }
+
+    function matchRecords(leftItems, rightItems) {
+      const matched = [];
+      const leftPool = leftItems.map((item) => ({ ...item }));
+      const rightPool = rightItems.map((item) => ({ ...item }));
+
+      for (const left of leftPool) {
+        const idx = rightPool.findIndex(
+          (right) => !right.used && right.name === left.name && right.amount === left.amount
+        );
+        if (idx !== -1) {
+          rightPool[idx].used = true;
+          left.used = true;
+          matched.push({
+            name: left.name,
+            amount: left.amount,
+            leftLine: left.lineNum,
+            rightLine: rightPool[idx].lineNum,
+          });
+        }
+      }
+
+      const mismatch = [];
+      const leftRemaining = leftPool.filter((x) => !x.used);
+      const rightRemaining = rightPool.filter((x) => !x.used);
+
+      const leftByName = groupByName(leftRemaining);
+      const rightByName = groupByName(rightRemaining);
+
+      const allNames = new Set([...Object.keys(leftByName), ...Object.keys(rightByName)]);
+
+      for (const name of allNames) {
+        const leftList = leftByName[name] || [];
+        const rightList = rightByName[name] || [];
+
+        if (leftList.length > 0 && rightList.length > 0) {
+          const pairCount = Math.min(leftList.length, rightList.length);
+          for (let i = 0; i < pairCount; i++) {
+            const l = leftList[i];
+            const r = rightList[i];
+            l.used = true;
+            r.used = true;
+            mismatch.push({
+              name,
+              leftAmount: l.amount,
+              rightAmount: r.amount,
+              diff: l.amount - r.amount,
+              leftLine: l.lineNum,
+              rightLine: r.lineNum,
+            });
+          }
+        }
+      }
+
+      const unpaid = leftPool.filter((x) => !x.used).map((x) => ({
+        name: x.name,
+        amount: x.amount,
+        lineNum: x.lineNum,
+      }));
+
+      const unknown = rightPool.filter((x) => !x.used).map((x) => ({
+        name: x.name,
+        amount: x.amount,
+        lineNum: x.lineNum,
+      }));
+
+      return { matched, mismatch, unpaid, unknown };
+    }
+
+    function groupByName(items) {
+      const map = {};
+      for (const item of items) {
+        if (!map[item.name]) map[item.name] = [];
+        map[item.name].push(item);
+      }
+      return map;
+    }
+
+    function renderTable(headers, rows) {
+      if (rows.length === 0) return '<p class="empty">해당 없음</p>';
+      let html = "<table><thead><tr>";
+      for (const h of headers) html += `<th>${h}</th>`;
+      html += "</tr></thead><tbody>";
+      for (const row of rows) {
+        html += "<tr>";
+        for (const cell of row) html += cell;
+        html += "</tr>";
+      }
+      html += "</tbody></table>";
+      return html;
+    }
+
+    function renderResults(leftText, rightText) {
+      const left = parseTextarea(leftText, "left");
+      const right = parseTextarea(rightText, "right");
+      const { matched, mismatch, unpaid, unknown } = matchRecords(left.parsed, right.parsed);
+
+      const unpaidSum = unpaid.reduce((s, x) => s + x.amount, 0);
+      const mismatchDiffSum = mismatch.reduce((s, x) => s + x.diff, 0);
+      const totalUnpaid = unpaidSum + mismatchDiffSum;
+
+      document.getElementById("total-unpaid").textContent = formatAmount(totalUnpaid);
+
+      document.getElementById("matched-content").innerHTML = renderTable(
+        ["이름", "금액", "왼쪽 줄", "오른쪽 줄"],
+        matched.map((m) => [
+          `<td>${escapeHtml(m.name)}</td>`,
+          `<td class="amount">${formatAmount(m.amount)}</td>`,
+          `<td>${m.leftLine}</td>`,
+          `<td>${m.rightLine}</td>`,
+        ])
+      );
+
+      document.getElementById("mismatch-content").innerHTML = renderTable(
+        ["이름", "청구 금액", "입금 금액", "차액", "왼쪽 줄", "오른쪽 줄"],
+        mismatch.map((m) => {
+          const diffClass = m.diff > 0 ? "diff-positive" : m.diff < 0 ? "diff-negative" : "";
+          const diffSign = m.diff > 0 ? "+" : "";
+          return [
+            `<td>${escapeHtml(m.name)}</td>`,
+            `<td class="amount">${formatAmount(m.leftAmount)}</td>`,
+            `<td class="amount">${formatAmount(m.rightAmount)}</td>`,
+            `<td class="amount ${diffClass}">${diffSign}${formatAmount(m.diff)}</td>`,
+            `<td>${m.leftLine}</td>`,
+            `<td>${m.rightLine}</td>`,
+          ];
+        })
+      );
+
+      lastUnpaidList = unpaid;
+
+      document.getElementById("unpaid-content").innerHTML = renderTable(
+        ["이름", "금액", "줄"],
+        unpaid.map((u) => [
+          `<td>${escapeHtml(u.name)}</td>`,
+          `<td class="amount">${formatAmount(u.amount)}</td>`,
+          `<td>${u.lineNum}</td>`,
+        ])
+      );
+
+      document.getElementById("unknown-content").innerHTML = renderTable(
+        ["이름", "금액", "줄"],
+        unknown.map((u) => [
+          `<td>${escapeHtml(u.name)}</td>`,
+          `<td class="amount">${formatAmount(u.amount)}</td>`,
+          `<td>${u.lineNum}</td>`,
+        ])
+      );
+
+      const allFailed = [...left.failed, ...right.failed].sort((a, b) => {
+        if (a.side !== b.side) return a.side === "left" ? -1 : 1;
+        return a.lineNum - b.lineNum;
+      });
+
+      document.getElementById("parse-fail-content").innerHTML = renderTable(
+        ["쪽", "줄", "내용"],
+        allFailed.map((f) => [
+          `<td>${f.side === "left" ? "받을 돈" : "들어온 돈"}</td>`,
+          `<td>${f.lineNum}</td>`,
+          `<td>${escapeHtml(f.raw)}</td>`,
+        ])
+      );
+
+      document.getElementById("results").classList.add("visible");
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function unpaidListText(items) {
+      return items.map((u) => `${u.name} ${formatAmount(u.amount)}`).join("\n");
+    }
+
+    async function copyToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+
+    document.getElementById("copy-unpaid").addEventListener("click", async () => {
+      const btn = document.getElementById("copy-unpaid");
+      const original = "명단 복사";
+      try {
+        await copyToClipboard(unpaidListText(lastUnpaidList));
+        btn.textContent = "복사됨";
+        setTimeout(() => {
+          btn.textContent = original;
+        }, 1500);
+      } catch {
+        /* clipboard unavailable */
+      }
+    });
+
+    document.getElementById("compare").addEventListener("click", () => {
+      renderResults(
+        document.getElementById("left").value,
+        document.getElementById("right").value
+      );
+    });
+  </script>
+</body>
+</html>
